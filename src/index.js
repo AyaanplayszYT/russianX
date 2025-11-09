@@ -10,6 +10,7 @@ const { handleTeam } = require('./commands/team');
 const { handleRoast } = require('./commands/roast');
 const { handleHelp } = require('./commands/help');
 const { handleAbility } = require('./commands/ability');
+const { handleBal } = require('./commands/bal');
 
 const client = new Client({
   intents: [
@@ -105,6 +106,10 @@ client.on('messageCreate', async (message) => {
         await handleAbility(message);
         break;
 
+      case 'bal':
+      case 'balance':
+        await handleBal(message);
+        break;
       case 'ping':
         await message.reply(`Pong! 🏓 Latency: ${client.ws.ping}ms`);
         break;

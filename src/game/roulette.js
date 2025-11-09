@@ -1,6 +1,7 @@
 const { CARDS } = require('../models/cards');
 const { getRandomRoast, getRandomCompliment, getSurvivorMessage } = require('../utils/roasts');
 const { getPlayer, updatePlayer, calculateLevel } = require('../utils/database');
+const GIFS = require('../utils/gifs');
 
 function updateChallengeProgress(userId, type, value) {
   const player = getPlayer(userId);
@@ -203,23 +204,27 @@ class RouletteGame {
     if (!this.active) {
       return { success: false, message: 'No active game! Use !spin to start.' };
     }
-    
+    // If only one player is alive, end the game immediately
+    if (this.players.filter(p => p.alive).length <= 1) {
+      return this.endGame();
+    }
     const currentPlayer = this.players[this.currentPlayerIndex];
     if (currentPlayer.userId !== userId) {
       return { success: false, message: `Not your turn! It's ${currentPlayer.username}'s turn.` };
     }
-    
     if (!currentPlayer.alive) {
       return { success: false, message: 'You\'re already dead!' };
     }
-    
     const playerData = getPlayer(userId);
     const card = CARDS[currentPlayer.equippedCard];
-    
     const activePowerup = this.activePowerups.get(userId);
     if (activePowerup === 'skip_turn') {
       this.activePowerups.delete(userId);
       this.nextTurn();
+      // If only one player is alive after skip, end the game
+      if (this.players.filter(p => p.alive).length <= 1) {
+        return this.endGame();
+      }
       const nextPlayer = this.players[this.currentPlayerIndex];
       return {
         success: true,
@@ -227,90 +232,73 @@ class RouletteGame {
         message: `⏭️ ${currentPlayer.username} used Skip Turn!\n\n${nextPlayer.username}, you're up! Type !shoot`
       };
     }
-    
     const chamberIndex = currentPlayer.turnCount % 6;
     let survived = !this.chambers[chamberIndex];
-    
     let dodgeChance = 0;
     if (card.id === 'lucky_luke') {
       dodgeChance = 0.10;
     }
-    
     if (activePowerup === 'pray') {
       dodgeChance += 0.05;
       this.activePowerups.delete(userId);
     }
-    
     if (!survived && Math.random() < dodgeChance) {
       survived = true;
       this.chambers[chamberIndex] = false;
     }
-    
     currentPlayer.turnCount++;
-    
     if (currentPlayer.turnCount === 5) {
       updateChallengeProgress(userId, 'turns', 5);
     }
-    
     if (survived) {
       const xpGain = Math.floor(10 * card.xpBonus);
       const coinGain = 5;
-      
       playerData.xp += xpGain;
       playerData.coins += coinGain;
       const newLevel = calculateLevel(playerData.xp);
-      
       let levelUpMessage = '';
       if (newLevel > playerData.level) {
         playerData.level = newLevel;
         levelUpMessage = `\n🎊 Level Up! You're now level ${newLevel}!`;
       }
-      
       updatePlayer(userId, playerData);
-      
       const jamGunMessage = this.jamGunTarget === this.currentPlayerIndex ? '🔧 Jam Gun active! You must shoot again!' : '';
-      
+      // Pick a random survive GIF
+      const surviveGifs = GIFS.survive;
+      const surviveGif = surviveGifs[Math.floor(Math.random() * surviveGifs.length)];
       if (this.jamGunTarget === this.currentPlayerIndex) {
         this.jamGunTarget = null;
         const surviveMessage = getSurvivorMessage();
         return {
           success: true,
           survived: true,
-          message: `*Click* 🔫\n${surviveMessage}\n+${xpGain} XP | +${coinGain} coins${levelUpMessage}\n\n${jamGunMessage}\n${currentPlayer.username}, shoot again! Type !shoot`
+          message: `*Click* 🔫\n${surviveMessage}\n+${xpGain} XP | +${coinGain} coins${levelUpMessage}\n\n${jamGunMessage}\n${currentPlayer.username}, shoot again! Type !shoot\n${surviveGif}`
         };
       }
-      
       this.nextTurn();
-      
-      if (this.checkWinner()) {
+      // If only one player is alive after turn, end the game
+      if (this.players.filter(p => p.alive).length <= 1) {
         return this.endGame();
       }
-      
       const nextPlayer = this.players[this.currentPlayerIndex];
       const surviveMessage = getSurvivorMessage();
-      
       return {
         success: true,
         survived: true,
-        message: `*Click* 🔫\n${surviveMessage}\n+${xpGain} XP | +${coinGain} coins${levelUpMessage}\n\n${nextPlayer.username}, you're up! Type !shoot`
+        message: `*Click* 🔫\n${surviveMessage}\n+${xpGain} XP | +${coinGain} coins${levelUpMessage}\n\n${nextPlayer.username}, you're up! Type !shoot\n${surviveGif}`
       };
     } else {
       currentPlayer.alive = false;
       this.deathCount++;
-      
       playerData.totalDeaths++;
       if (!playerData.fastestDeath || currentPlayer.turnCount < playerData.fastestDeath) {
         playerData.fastestDeath = currentPlayer.turnCount;
       }
-      
       if (this.deathCount === 1) {
         updateChallengeProgress(userId, 'first_deaths', 1);
       }
-      
       updatePlayer(userId, playerData);
-      
       const roast = getRandomRoast(this.deathCount, this.players.length, card.id);
-      
       let vampireMessage = '';
       if (card.id === 'vampire' && this.deathCount > 1) {
         const previousAlivePlayer = this.findPreviousAlivePlayer();
@@ -324,37 +312,35 @@ class RouletteGame {
           vampireMessage = `\n🧛 Vampire ability activated! Stole ${stolenCoins} coins from ${previousAlivePlayer.username}!`;
         }
       }
-      
+      // Pick a random death GIF
+      const deathGifs = GIFS.death;
+      const deathGif = deathGifs[Math.floor(Math.random() * deathGifs.length)];
       if (card.id === 'bot_lover') {
         const compliment = getRandomCompliment('bot_lover');
         playerData.coins += 20;
         updatePlayer(userId, playerData);
-        
         this.nextTurn();
-        
-        if (this.checkWinner()) {
+        // If only one player is alive after turn, end the game
+        if (this.players.filter(p => p.alive).length <= 1) {
           return this.endGame();
         }
-        
         const nextPlayer = this.players[this.currentPlayerIndex];
         return {
           success: true,
           survived: false,
-          message: `💀 BANG! 💀\n${compliment}${vampireMessage}\n+20 coins for being kind!\n\n${nextPlayer.username}, you're up! Type !shoot`
+          message: `💀 BANG! 💀\n${compliment}${vampireMessage}\n+20 coins for being kind!\n\n${nextPlayer.username}, you're up! Type !shoot\n${deathGif}`
         };
       }
-      
       this.nextTurn();
-      
-      if (this.checkWinner()) {
+      // If only one player is alive after turn, end the game
+      if (this.players.filter(p => p.alive).length <= 1) {
         return this.endGame();
       }
-      
       const nextPlayer = this.players[this.currentPlayerIndex];
       return {
         success: true,
         survived: false,
-        message: `💀 BANG! 💀\n${roast}${vampireMessage}\n\n${nextPlayer.username}, you're up! Type !shoot`
+        message: `💀 BANG! 💀\n${roast}${vampireMessage}\n\n${nextPlayer.username}, you're up! Type !shoot\n${deathGif}`
       };
     }
   }
@@ -383,40 +369,37 @@ class RouletteGame {
   }
 
   endGame() {
+    this.active = false; // Ensure game is marked as ended
     const winner = this.players.find(p => p.alive);
-    
+    // Pick a random win GIF
+    const winGifs = GIFS.win;
+    const winGif = winGifs[Math.floor(Math.random() * winGifs.length)];
     if (winner) {
       const winnerData = getPlayer(winner.userId);
       const card = CARDS[winner.equippedCard];
       const xpGain = Math.floor(100 * card.xpBonus);
       const coinGain = 50;
-      
       winnerData.xp += xpGain;
       winnerData.coins += coinGain;
       winnerData.totalWins++;
       const newLevel = calculateLevel(winnerData.xp);
-      
       let levelUpMessage = '';
       if (newLevel > winnerData.level) {
         winnerData.level = newLevel;
         levelUpMessage = `\n🎊 Level Up! You're now level ${newLevel}!`;
       }
-      
       updateChallengeProgress(winner.userId, 'wins', 1);
-      
       updatePlayer(winner.userId, winnerData);
-      
       return {
         success: true,
         gameOver: true,
-        message: `🏆 ${winner.username} WINS! 🏆\n+${xpGain} XP | +${coinGain} coins${levelUpMessage}\n\nUse !spin to start a new game!`
+        message: `🏆 ${winner.username} WINS! 🏆\n+${xpGain} XP | +${coinGain} coins${levelUpMessage}\n\nUse !spin to start a new game!\n${winGif}`
       };
     }
-    
     return {
       success: true,
       gameOver: true,
-      message: 'Everyone died! No winners this time.\n\nUse !spin to start a new game!'
+      message: `Everyone died! No winners this time.\n\nUse !spin to start a new game!\n${winGif}`
     };
   }
 
