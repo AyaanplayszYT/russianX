@@ -110,13 +110,14 @@ class RouletteGame {
   }
 
   start() {
-    if (this.players.length < 2) {
-      return { success: false, message: 'Need at least 2 players to start!' };
+    if (this.active) {
+      return { success: false, message: 'A game is already in progress!' };
     }
-    
+    if (this.players.length < 2) {
+      return { success: false, message: 'Need at least 2 players to start! Use !join to enter the game.' };
+    }
     this.bullets = Math.floor(Math.random() * 2) + 1;
     this.chambers = Array(6).fill(false);
-    
     for (let i = 0; i < this.bullets; i++) {
       let position;
       do {
@@ -124,10 +125,15 @@ class RouletteGame {
       } while (this.chambers[position]);
       this.chambers[position] = true;
     }
-    
     this.active = true;
     this.currentPlayerIndex = 0;
-    
+    this.playerAbilityUses = new Map();
+    this.activePowerups = new Map();
+    this.jamGunTarget = null;
+    this.deathCount = 0;
+    this.teams = new Map();
+    this.teamMode = false;
+    this.firstDeathUserId = null;
     return {
       success: true,
       message: `🎯 Russian Roulette started!\n${this.bullets} bullet(s) loaded into the 6-chamber revolver.\nPlayers: ${this.players.map(p => p.username).join(', ')}\n\n${this.players[0].username}, you're up! Type !shoot`
@@ -370,6 +376,8 @@ class RouletteGame {
 
   endGame() {
     this.active = false; // Ensure game is marked as ended
+    // Reset players for next match
+    this.players = [];
     const winner = this.players.find(p => p.alive);
     // Pick a random win GIF
     const winGifs = GIFS.win;
@@ -393,13 +401,13 @@ class RouletteGame {
       return {
         success: true,
         gameOver: true,
-        message: `🏆 ${winner.username} WINS! 🏆\n+${xpGain} XP | +${coinGain} coins${levelUpMessage}\n\nUse !spin to start a new game!\n${winGif}`
+        message: `🏆 ${winner.username} WINS! 🏆\n+${xpGain} XP | +${coinGain} coins${levelUpMessage}\n\nUse !join then !spin to start a new game!\n${winGif}`
       };
     }
     return {
       success: true,
       gameOver: true,
-      message: `Everyone died! No winners this time.\n\nUse !spin to start a new game!\n${winGif}`
+      message: `Everyone died! No winners this time.\n\nUse !join then !spin to start a new game!\n${winGif}`
     };
   }
 
